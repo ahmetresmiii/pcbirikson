@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laptop Birikim Takip</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#0f1c2e;--mut:#475569;--line:#cbd5e1;--ac:#0b6b50;--bad:#b3261e;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1522;--card:#152033;--ink:#f1f5f9;--mut:#b6c2d3;--line:#33435c;--ac:#4ade80;color-scheme:dark;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:auto;padding:14px;display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+h1{font-size:1.5rem;margin:8px 0 0}h2{font-size:1.1rem;margin:0 0 10px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.big{font-size:1.5rem;font-weight:800;font-variant-numeric:tabular-nums}
+.time{border:2px solid var(--ac)}.time .big{font-size:2.2rem;color:var(--ac)}
+small,.mut{color:var(--mut);font-size:.87rem}
+label{display:block;font-size:.87rem;font-weight:600}
+input,select,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 11px;min-height:42px}
+input,select{width:100%}
+button{cursor:pointer;font-weight:600}
+button.main,button.on{background:var(--ac);border-color:var(--ac);color:var(--card)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.bar{height:12px;background:var(--line);border-radius:9px;overflow:hidden;margin:6px 0}
+.bar i{display:block;height:100%;background:var(--ac)}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.9rem;white-space:nowrap}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.bad{color:var(--bad)}
+#modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;padding:20px;z-index:5}
+#modal section{max-width:360px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;display:none;z-index:6;width:max-content;max-width:92%}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Laptop Birikim Takip</h1><small id="status">Güncel oranlar alınıyor…</small></header>
+
+<section class="time"><div>Hedefe kalan süre</div><div class="big" id="time"></div><div id="timeInfo" class="mut"></div></section>
+
+<div class="grid" id="cards"></div>
+
+<section><h2>Para kaydet</h2>
+<form id="form">
+<div class="grid">
+<label>Tarih<input type="date" id="date" required></label>
+<label>Varlık<select id="asset"></select></label>
+<label>Tutar (TL)<input type="number" id="amount" min="0.01" step="0.01" inputmode="decimal" required></label>
+<label>Not (isteğe bağlı)<input id="note" maxlength="100"></label>
+</div>
+<div class="row"><button type="button" data-add="100">+100 TL</button><button type="button" data-add="400">+400 TL</button><button type="button" data-add="800">+800 TL</button><button class="main">Kaydet</button></div>
+</form></section>
+
+<section><h2>Hedef ve plan</h2>
+<div class="grid">
+<label>Laptop fiyatı (TL)<input type="number" id="target" min="1"></label>
+<label>Haftalık birikim (TL)<input type="number" id="weekly" min="0"></label>
+<label>Yeni birikimin gideceği yer<select id="plan"></select></label>
+</div>
+<div class="row" id="presets"></div>
+</section>
+
+<section><h2>Aylık getiri oranları (%)</h2>
+<div class="grid">
+<label>KLU<input id="r_KLU" inputmode="decimal"></label>
+<label>KTJ<input id="r_KTJ" inputmode="decimal"></label>
+<label>BIST 100 / HSYF<input id="r_HSYF" inputmode="decimal"></label>
+</div>
+<div class="row" id="scen"></div>
+<p class="mut" id="scenNote"></p>
+<button id="refresh">Canlı veriyi yeniden dene</button>
+</section>
+
+<section><h2>Grafik</h2><div style="position:relative;height:300px"><canvas id="chart"></canvas></div><p class="mut" id="noChart" hidden>Grafik kütüphanesi yüklenemedi. İnternet bağlantını kontrol et.</p></section>
+
+<section><h2>Gelir kesilirse ne alabilirim?</h2><div class="grid" id="steps"></div></section>
+
+<section><h2>Varlık dağılımı</h2><div id="dist"></div></section>
+
+<section><h2>İşlem geçmişi</h2><div class="scroll"><table><thead><tr><th>Tarih</th><th>Varlık</th><th>Tutar</th><th>Gün</th><th>Net değer</th><th>Not</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="row"><button id="export">JSON yedek indir</button><button id="import">Yedekten geri yükle</button><button id="clear" class="bad">Tümünü temizle</button><input type="file" id="file" accept=".json" hidden></div>
+</section>
+<small>Tüm değerler tahminidir: son 1 aylık oranın aynen sürdüğü varsayılır. Fon getirisi garanti değildir, kayıp da olabilir. Gerçek bakiyen için Midas’a bak.</small>
+</main>
+<div id="modal" role="dialog" aria-modal="true"><section><p id="ask"></p><div class="row"><button id="no">Vazgeç</button><button id="yes" class="main">Evet, sil</button></div></section></div>
+<div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id);
+const A={KLU:{n:'KLU',tax:.175},KTJ:{n:'KTJ',tax:.175},HSYF:{n:'BIST/HSYF',tax:0},NAKIT:{n:'Nakit TL',tax:0}};
+const KEY='laptopBirikim';
+let S={records:[],target:32000,weekly:800,plan:'KLU',rates:{KLU:2.81,KTJ:1.31,HSYF:-2.18},src:{}};
+let scen='Güncel',chart,broken=false;
+try{const raw=localStorage.getItem(KEY);if(raw)S={...S,...JSON.parse(raw)}}catch(e){broken=true}
+function save(){
+  if(broken){toast('Kayıtlı veri okunamadı; üzerine yazılmıyor. Yedek al.');return}
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Tarayıcı kaydetmeye izin vermiyor. JSON yedek al.')}
+}
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(()=>t.style.display='none',3500)}
+let onYes;function ask(m,fn){$('ask').textContent=m;onYes=fn;$('modal').style.display='grid';$('no').focus()}
+$('no').onclick=()=>$('modal').style.display='none';
+$('yes').onclick=()=>{$('modal').style.display='none';onYes()};
+
+const tl=v=>Math.round(v).toLocaleString('tr-TR')+' TL';
+const num=v=>v.toLocaleString('tr-TR',{maximumFractionDigits:1});
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const days=d=>Math.max(0,Math.round((new Date(today())-new Date(d))/864e5));
+const SC={'Güncel':null,'İyimser':{KLU:3.2,KTJ:6,HSYF:8},'Kötü Ay':{KLU:2.5,KTJ:-7,HSYF:-10}};
+const rate=(a,sc)=>a==='NAKIT'?0:((sc&&SC[scen])||S.rates)[a]/100;
+const net=(principal,gross,a)=>gross-Math.max(0,gross-principal)*A[a].tax;
+const gross=r=>r.amount*Math.pow(1+rate(r.asset),days(r.date)/30);
+const value=r=>net(r.amount,gross(r),r.asset);
+const total=()=>S.records.reduce((s,r)=>s+value(r),0);
+
+/* t hafta sonraki net birikim: mevcut kayıtlar + her hafta eklenen para */
+function future(t){
+  let v=S.records.reduce((s,r)=>s+net(r.amount,gross(r)*Math.pow(1+rate(r.asset,1),t*7/30),r.asset),0);
+  const g=Math.pow(1+rate(S.plan,1),7/30);let sum=0;
+  for(let j=0;j<t;j++)sum+=S.weekly*Math.pow(g,j);
+  return v+net(S.weekly*t,sum,S.plan);
+}
+function weeksLeft(){
+  if(total()>=S.target)return 0;
+  for(let t=1;t<=520;t++)if(future(t)>=S.target-0.005)return t;
+  return null;
+}
+
+function render(){
+  const now=total(),paid=S.records.reduce((s,r)=>s+r.amount,0),pl=now-paid,pct=Math.min(100,now/S.target*100),w=weeksLeft();
+  if(w===0){$('time').textContent='Hedefe ulaştın';$('timeInfo').textContent='Laptop paran hazır görünüyor.'}
+  else if(w===null){$('time').textContent='10 yıldan uzun';$('timeInfo').textContent='Haftalık tutarı artır veya hedefi düşür.'}
+  else{
+    const d=new Date();d.setDate(d.getDate()+w*7);
+    $('time').textContent=`${w} hafta ≈ ${num(w*7/30.44)} ay`;
+    $('timeInfo').textContent=`Tahmini tarih: ${d.toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric'})}. Haftada ${tl(S.weekly)}, ${A[S.plan].n}, senaryo: ${scen}.`;
+  }
+  $('cards').innerHTML=`<section>Güncel net birikim<div class="big">${tl(now)}</div></section>
+  <section>Hedefe kalan<div class="big">${tl(Math.max(0,S.target-now))}</div><div class="bar"><i style="width:${pct}%"></i></div><small>%${num(Math.floor(pct*10)/10)} tamamlandı</small></section>
+  <section>Yatırılan ana para<div class="big">${tl(paid)}</div></section>
+  <section>Net kâr / zarar<div class="big ${pl<-.5?'bad':''}">${tl(pl)}</div></section>`;
+
+  $('steps').innerHTML=[[6500,'2 ay / peşinat'],[14000,'4 ay / tablet, 2. el'],[22000,'6 ay / iyi 2. el'],[32000,'Sıfır okul laptopu']].map(([p,l])=>{
+    const k=p-now,msg=k<=0?'Şu an alınabilir':k<=700?'700 TL’ye kadar ekleyerek alınabilir':k<=1000?'1.000 TL’ye kadar zorlarsan alınabilir':'Eksik: '+tl(k);
+    return `<div><b>${tl(p)}</b><br><small>${l}</small><div class="bar"><i style="width:${Math.min(100,now/p*100)}%"></i></div>${msg}</div>`}).join('');
+
+  $('dist').innerHTML=Object.keys(A).map(a=>{
+    const v=S.records.filter(r=>r.asset===a).reduce((s,r)=>s+value(r),0),p=now?v/now*100:0;
+    return `<div>${A[a].n}: <b>${tl(v)}</b> (%${num(p)})<div class="bar"><i style="width:${p}%"></i></div></div>`}).join('');
+
+  $('rows').innerHTML=[...S.records].sort((a,b)=>b.date.localeCompare(a.date)).map(r=>`<tr><td>${r.date.split('-').reverse().join('.')}</td><td>${A[r.asset].n}</td><td>${tl(r.amount)}</td><td>${days(r.date)}</td><td>${tl(value(r))}</td><td>${esc(r.note||'')}</td><td><button data-del="${esc(r.id)}">Sil</button></td></tr>`).join('')||'<tr><td colspan="7">Henüz kayıt yok. İlk birikimini yukarıdan ekle.</td></tr>';
+
+  [...$('scen').children].forEach(b=>b.classList.toggle('on',b.textContent===scen));
+  $('scenNote').textContent=SC[scen]?`Varsayımsal aylık oranlar: KLU %${num(SC[scen].KLU)}, KTJ %${num(SC[scen].KTJ)}, BIST %${num(SC[scen].HSYF)}. Yalnızca süre ve grafik tahminini etkiler.`:'Kutulardaki oranlar kullanılıyor.';
+  draw(w);
+}
+
+function draw(w){
+  if(!window.Chart){$('noChart').hidden=false;return}
+  const n=Math.min(260,Math.max(12,(w??104)+4)),x=[...Array(n+1).keys()];
+  const paid=S.records.reduce((s,r)=>s+r.amount,0),css=k=>getComputedStyle(document.body).getPropertyValue(k).trim();
+  const line=(label,data,color,dash)=>({label,data,borderColor:color,backgroundColor:color,borderDash:dash,pointRadius:0,borderWidth:2.5});
+  chart?.destroy();
+  chart=new Chart($('chart'),{type:'line',data:{labels:x,datasets:[
+    line('Tahmini net birikim',x.map(future),css('--ac')),
+    line('Ana para',x.map(t=>paid+S.weekly*t),'#64748b'),
+    line('Hedef',x.map(()=>S.target),css('--bad'),[6,5])]},
+    options:{maintainAspectRatio:false,animation:false,color:css('--ink'),interaction:{mode:'index',intersect:false},
+    scales:{x:{title:{display:true,text:'Hafta',color:css('--mut')},ticks:{color:css('--mut')}},y:{beginAtZero:true,ticks:{color:css('--mut')},grid:{color:css('--line')}}}}});
+}
+
+function fill(){
+  $('target').value=S.target;$('weekly').value=S.weekly;$('plan').value=S.plan;
+  for(const k in S.rates)$('r_'+k).value=String(S.rates[k]).replace('.',',');
+}
+$('asset').innerHTML=$('plan').innerHTML=Object.keys(A).map(k=>`<option value="${k}">${A[k].n}</option>`).join('');
+for(const [v,l] of [[14000,'B planı: tablet / 2. el'],[22000,'İyi 2. el'],[32000,'Sıfır okul laptopu'],[39000,'Üst segment']]){
+  const b=document.createElement('button');b.textContent=`${tl(v)} · ${l}`;b.onclick=()=>{S.target=v;save();fill();render()};$('presets').append(b);
+}
+for(const name in SC){const b=document.createElement('button');b.textContent=name;b.onclick=()=>{scen=name;render()};$('scen').append(b)}
+$('target').onchange=e=>{const v=+e.target.value;if(v>0){S.target=v;save()}fill();render()};
+$('weekly').oninput=e=>{S.weekly=Math.max(0,+e.target.value||0);save();render()};
+$('plan').onchange=e=>{S.plan=e.target.value;save();render()};
+for(const k in S.rates)$('r_'+k).onchange=e=>{
+  const v=Number(e.target.value.replace(',','.').replace('%',''));
+  if(e.target.value.trim()&&v>-60&&v<60){S.rates[k]=v;S.src[k]='elle girildi, '+today();save();status()}else toast('-60 ile 60 arasında bir oran gir.');
+  fill();render();
+};
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>$('amount').value=(+$('amount').value||0)+ +b.dataset.add);
+$('form').onsubmit=e=>{
+  e.preventDefault();
+  const amount=+$('amount').value,date=$('date').value;
+  if(!(amount>0)||date>today())return toast('Geçerli bir tutar ve bugün veya öncesi bir tarih gir.');
+  S.records.push({id:Date.now().toString(36),date,asset:$('asset').value,amount,note:$('note').value.trim()});
+  save();$('amount').value=$('note').value='';render();toast(tl(amount)+' kaydedildi');
+};
+$('rows').onclick=e=>{const id=e.target.dataset.del;if(id)ask('Bu kayıt silinsin mi?',()=>{S.records=S.records.filter(r=>r.id!==id);save();render();toast('Kayıt silindi')})};
+$('clear').onclick=()=>ask('Tüm kayıtlar silinsin mi? Bu işlem geri alınamaz.',()=>{S.records=[];broken=false;save();render();toast('Tüm kayıtlar silindi')});
+$('export').onclick=()=>{
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
+  a.download=`birikim-yedek-${today()}.json`;a.click();toast('Yedek indiriliyor');
+};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    const d=JSON.parse(await e.target.files[0].text());
+    const ok=d.records.filter(r=>A[r.asset]&&r.amount>0&&/^\d{4}-\d\d-\d\d$/.test(r.date)&&r.id&&!S.records.some(x=>x.id===r.id));
+    S.records.push(...ok);save();render();toast(ok.length+' kayıt geri yüklendi');
+  }catch(err){toast('Bu dosya geçerli bir yedek değil.')}
+  e.target.value='';
+};
+
+/* Canlı veri: önce doğrudan, olmazsa açık bir proxy üzerinden */
+const PROXIES=[u=>u,u=>'https://corsproxy.io/?url='+encodeURIComponent(u),u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u)];
+async function get(url,opt){
+  for(const p of PROXIES){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),7000);
+    try{const r=await fetch(p(url),{...opt,signal:c.signal});if(r.ok)return await r.json()}
+    catch(e){}finally{clearTimeout(t)}
+  }
+  throw 0;
+}
+async function fund(code){
+  const j=await get('https://www.tefas.gov.tr/api/funds/fonFiyatBilgiGetir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({fonKodu:code,dil:'TR',periyod:1})});
+  const l=j.resultList.filter(x=>x.fiyat>0).sort((a,b)=>a.tarih.localeCompare(b.tarih));
+  return (l.at(-1).fiyat/l[0].fiyat-1)*100;
+}
+async function bist(){
+  const j=await get('https://query1.finance.yahoo.com/v8/finance/chart/XU100.IS?range=1mo&interval=1d');
+  const c=j.chart.result[0].indicators.quote[0].close.filter(Boolean);
+  return (c.at(-1)/c[0]-1)*100;
+}
+function status(){
+  const names={KLU:'KLU',KTJ:'KTJ',HSYF:'BIST'};
+  $('status').textContent=Object.keys(names).map(k=>`${names[k]}: ${S.src[k]||'örnek varsayılan oran'}`).join(' | ');
+}
+async function live(){
+  $('status').textContent='Güncel oranlar alınıyor…';
+  const jobs={KLU:()=>fund('KLU'),KTJ:()=>fund('KTJ'),HSYF:bist};let fail=0;
+  await Promise.all(Object.entries(jobs).map(async([k,job])=>{
+    try{const v=await job();if(!(v>-60&&v<60))throw 0;S.rates[k]=Math.round(v*100)/100;S.src[k]='canlı, '+today()}
+    catch(e){fail++;if(S.src[k]?.startsWith('canlı'))S.src[k]='son kayıt, '+S.src[k].slice(-10)}
+  }));
+  save();fill();render();status();
+  if(fail)$('status').textContent+='. Bazı canlı veriler alınamadı (tarayıcı/CORS engeli olabilir); oranları aşağıdan elle güncelleyebilirsin.';
+}
+$('refresh').onclick=live;
+$('date').value=$('date').max=today();
+navigator.storage?.persist?.().catch(()=>{});
+fill();render();status();live();
+if(broken)toast('Kayıtlı veri okunamadı. Yedeğin varsa geri yükle.');
+</script>
+</body>
+</html>
